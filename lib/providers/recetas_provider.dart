@@ -52,7 +52,8 @@ class RecetasProvider extends ChangeNotifier {
   }
 
   Future<void> cargarRecetas() async {
-    cargando = true;
+    // El indicador de carga solo en el primer arranque
+    cargando = _recetas.isEmpty;
     notifyListeners();
     _recetas = await _db.obtenerRecetas();
     cargando = false;
@@ -73,6 +74,15 @@ class RecetasProvider extends ChangeNotifier {
 
   Future<void> guardarReceta(Receta receta) async {
     await _db.guardarReceta(receta);
+    // Se refleja en pantalla al instante, antes de releer la base de datos
+    final i = _recetas.indexWhere((r) => r.id == receta.id);
+    _recetas = List<Receta>.from(_recetas);
+    if (i >= 0) {
+      _recetas[i] = Receta.fromMap(receta.toMap());
+    } else {
+      _recetas.insert(0, Receta.fromMap(receta.toMap()));
+    }
+    notifyListeners();
     await cargarRecetas();
   }
 

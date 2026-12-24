@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 import '../models/receta.dart';
 import '../models/ingrediente.dart';
 import '../providers/recetas_provider.dart';
@@ -11,6 +10,7 @@ import '../providers/categorias_provider.dart';
 import '../providers/licencia_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/unidades.dart';
+import '../utils/imagenes.dart';
 import 'activar_licencia_screen.dart';
 
 class CrearEditarRecetaScreen extends StatefulWidget {
@@ -35,6 +35,9 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
   final List<Ingrediente> _ingredientes = [];
   final List<String> _pasos = [];
 
+  String _numero(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
   bool get _esEdicion => widget.recetaExistente != null;
 
   @override
@@ -43,7 +46,7 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
     final r = widget.recetaExistente;
     if (r != null) {
       _nombreCtrl.text = r.nombre;
-      _porcionesCtrl.text = r.porciones.toString();
+      _porcionesCtrl.text = _numero(r.porciones);
       _tempCtrl.text = r.temperatura.toString();
       _coccionCtrl.text = r.tiempoCoccion.toString();
       _categoria = r.categoria;
@@ -93,11 +96,8 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
       _mostrarBloqueado();
       return;
     }
-    final picker = ImagePicker();
-    final archivo = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-    if (archivo != null) {
-      setState(() => _imagenPath = archivo.path);
-    }
+    final ruta = await elegirImagenGuardada(context);
+    if (ruta != null && mounted) setState(() => _imagenPath = ruta);
   }
 
   void _usarUrlImagen() {
@@ -138,7 +138,7 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
   double get _costoPorPorcion => _porciones > 0 ? _costoTotal / _porciones : 0;
   double get _precioVenta => _costoPorPorcion * (1 + _margen / 100);
 
-  Future<void> _agregarIngredienteDialog() async {
+  Future<void> _agregarIngredienteDialog({Ingrediente? existente}) async {
     final nombreCtrl = TextEditingController();
     final cantCtrl = TextEditingController();
     String unidad = 'g';
@@ -148,6 +148,17 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
     final ocultarPrecio = !context.read<LicenciaProvider>().activada;
     bool autoDelAlmacen = false;
     double? costoCalculadoPreview;
+
+    if (existente != null) {
+      nombreCtrl.text = existente.nombre;
+      cantCtrl.text = _numero(existente.cantidad);
+      unidad = existente.unidad;
+      precioCtrl.text = _numero(existente.precioCompra);
+      cantCompraCtrl.text = _numero(existente.cantidadCompra);
+      autoDelAlmacen =
+          almacenProvider.buscarPorNombre(existente.nombre, unidad) != null;
+      costoCalculadoPreview = existente.costoCalculado;
+    }
 
     void recalcularPreview(StateSetter setModalState) {
       final cantidad = double.tryParse(cantCtrl.text) ?? 0;
@@ -190,7 +201,7 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Nuevo ingrediente', style: Theme.of(context).textTheme.titleMedium),
+                  Text(existente == null ? 'Nuevo ingrediente' : 'Editar ingrediente', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 14),
                   TextField(
                     controller: nombreCtrl,
@@ -203,8 +214,8 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
                     Expanded(
                       child: TextField(
                         controller: cantCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
                         decoration: const InputDecoration(labelText: 'Cantidad usada'),
                         onChanged: (_) => recalcularPreview(setModalState),
                       ),
@@ -266,8 +277,8 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
                     Expanded(
                       child: TextField(
                         controller: cantCompraCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
                         decoration: const InputDecoration(labelText: 'Por cantidad'),
                         onChanged: (_) => recalcularPreview(setModalState),
                       ),
@@ -284,18 +295,27 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
                         final cantCompra = double.tryParse(cantCompraCtrl.text) ?? 1;
                         if (nombre.isEmpty || cantidad <= 0) return;
                         setState(() {
-                          _ingredientes.add(Ingrediente(
-                            id: DateTime.now().microsecondsSinceEpoch.toString(),
+                          final nuevo = Ingrediente(
+                            id: existente?.id ??
+                                DateTime.now().microsecondsSinceEpoch.toString(),
                             nombre: nombre,
                             cantidad: cantidad,
                             unidad: unidad,
                             precioCompra: precio,
                             cantidadCompra: cantCompra <= 0 ? 1 : cantCompra,
-                          ));
+                          );
+                          final pos = existente == null
+                              ? -1
+                              : _ingredientes.indexOf(existente);
+                          if (pos >= 0) {
+                            _ingredientes[pos] = nuevo;
+                          } else {
+                            _ingredientes.add(nuevo);
+                          }
                         });
                         Navigator.pop(ctx);
                       },
-                      child: const Text('Agregar ingrediente'),
+                      child: Text(existente == null ? 'Agregar ingrediente' : 'Guardar ingrediente'),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -382,7 +402,7 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
     if (_imagenPath == null || _imagenPath!.isEmpty) {
       return Container(
         height: 160,
-        decoration: BoxDecoration(color: AppColors.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.divisor)),
+        decoration: BoxDecoration(color: context.colorTarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.colorDivisor)),
         child: const Center(child: Icon(Icons.image_outlined, size: 40, color: AppColors.textoSecundario)),
       );
     }
@@ -513,7 +533,7 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
 
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Text('Ingredientes', style: Theme.of(context).textTheme.titleMedium),
-            TextButton.icon(onPressed: _agregarIngredienteDialog, icon: const Icon(Icons.add, size: 18), label: const Text('Agregar')),
+            TextButton.icon(onPressed: () => _agregarIngredienteDialog(), icon: const Icon(Icons.add, size: 18), label: const Text('Agregar')),
           ]),
           if (_ingredientes.isEmpty)
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('Sin ingredientes todavía', style: Theme.of(context).textTheme.bodyMedium))
@@ -521,12 +541,19 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
             ..._ingredientes.map((i) => Card(
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
+                    onTap: () => _agregarIngredienteDialog(existente: i),
                     title: Text('${i.nombre} — ${i.cantidad} ${i.unidad}'),
                     subtitle: Text('Costo: \$${i.costoCalculado.toStringAsFixed(2)}'),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.close, size: 18, color: AppColors.textoSecundario),
-                      onPressed: () => setState(() => _ingredientes.remove(i)),
-                    ),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                        icon: Icon(Icons.edit_outlined, size: 18, color: context.colorSecundario),
+                        onPressed: () => _agregarIngredienteDialog(existente: i),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close, size: 18, color: context.colorSecundario),
+                        onPressed: () => setState(() => _ingredientes.remove(i)),
+                      ),
+                    ]),
                   ),
                 )),
           const SizedBox(height: 24),
@@ -587,7 +614,23 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
           Text(label, style: Theme.of(context).textTheme.bodyLarge),
           Text('${valor.toStringAsFixed(0)}%', style: const TextStyle(color: AppColors.acentoMenta, fontWeight: FontWeight.bold)),
         ]),
-        Slider(value: valor, min: min, max: max, activeColor: AppColors.acentoMenta, onChanged: onChanged),
+        Row(children: [
+          IconButton(
+            icon: const Icon(Icons.remove_circle_outline, color: AppColors.acentoMenta),
+            onPressed: valor > min
+                ? () => onChanged((valor.roundToDouble() - 1).clamp(min, max).toDouble())
+                : null,
+          ),
+          Expanded(
+            child: Slider(value: valor, min: min, max: max, activeColor: AppColors.acentoMenta, onChanged: onChanged),
+          ),
+          IconButton(
+            icon: const Icon(Icons.add_circle_outline, color: AppColors.acentoMenta),
+            onPressed: valor < max
+                ? () => onChanged((valor.roundToDouble() + 1).clamp(min, max).toDouble())
+                : null,
+          ),
+        ]),
       ],
     );
   }
@@ -598,7 +641,7 @@ class _CrearEditarRecetaScreenState extends State<CrearEditarRecetaScreen> {
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Text(label, style: Theme.of(context).textTheme.bodyMedium),
         Text('\$${valor.toStringAsFixed(2)}',
-            style: TextStyle(fontWeight: FontWeight.bold, color: destacado ? AppColors.exito : AppColors.textoPrincipal, fontSize: destacado ? 17 : 14)),
+            style: TextStyle(fontWeight: FontWeight.bold, color: destacado ? AppColors.exito : context.colorPrincipal, fontSize: destacado ? 17 : 14)),
       ]),
     );
   }

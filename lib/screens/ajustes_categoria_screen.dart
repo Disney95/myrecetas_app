@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 import '../providers/categorias_provider.dart';
 import '../models/categoria_custom.dart';
 import '../theme/app_theme.dart';
+import '../utils/imagenes.dart';
 
 class AjustesCategoriaScreen extends StatelessWidget {
   const AjustesCategoriaScreen({super.key});
@@ -33,17 +33,16 @@ class AjustesCategoriaScreen extends StatelessWidget {
                 const SizedBox(height: 14),
                 GestureDetector(
                   onTap: () async {
-                    final picker = ImagePicker();
-                    final archivo = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-                    if (archivo != null) setModalState(() => imagenPath = archivo.path);
+                    final ruta = await elegirImagenGuardada(ctx);
+                    if (ruta != null && ctx.mounted) setModalState(() => imagenPath = ruta);
                   },
                   child: Container(
                     height: 120,
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: AppColors.tarjeta,
+                      color: context.colorTarjeta,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.divisor),
+                      border: Border.all(color: context.colorDivisor),
                       image: imagenPath != null
                           ? DecorationImage(image: FileImage(File(imagenPath!)), fit: BoxFit.cover)
                           : null,
@@ -61,9 +60,8 @@ class AjustesCategoriaScreen extends StatelessWidget {
                                   padding: EdgeInsets.zero,
                                   icon: const Icon(Icons.edit, size: 14, color: Colors.white),
                                   onPressed: () async {
-                                    final picker = ImagePicker();
-                                    final archivo = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-                                    if (archivo != null) setModalState(() => imagenPath = archivo.path);
+                                    final ruta = await elegirImagenGuardada(ctx);
+                                    if (ruta != null && ctx.mounted) setModalState(() => imagenPath = ruta);
                                   },
                                 ),
                               ),
